@@ -5,21 +5,17 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { google } = require('googleapis');
-const OpenAI = require('openai');
 
 const app = express();
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));
 
-const PORT = process.env.PORT || 3000;
+const PORT = process.env.PORT || 8080;
 const CONFIG_FILE = path.join(__dirname, 'bot-config.json');
 const STARTED_AT = Date.now();
 const MAX_LOGS = 250;
 
-const openai = process.env.OPENAI_API_KEY
-  ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
-  : null;
-
+// -------------------- YouTube OAuth2 Client --------------------
 function getRedirectUri(req) {
   if (process.env.YOUTUBE_REDIRECT_URI) return process.env.YOUTUBE_REDIRECT_URI;
   if (req) {
@@ -42,11 +38,14 @@ if (process.env.YOUTUBE_REFRESH_TOKEN) {
 
 const youtube = google.youtube({ version: 'v3', auth: oauth2Client });
 
+// -------------------- Default Config & Persistence --------------------
 const defaultConfig = {
   lastVideoInput: '',
+  autoWatchEnabled: true,
+  autoWatchChannel: process.env.YOUTUBE_WATCH_CHANNEL || '', // e.g. @Siscallingff or UC...
   aiEnabled: true,
-  aiModel: process.env.OPENAI_MODEL || 'gpt-4o-mini',
-  actionMode: 'timeout_and_delete',
+  geminiModel: process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite',
+  actionMode: 'timeout_and_delete', // timeout_and_delete | timeout_only | delete_only | dry_run
   timeoutSeconds: 300,
   minConfidence: 0.75,
   floodLimit: 4,
@@ -100,6 +99,7 @@ function saveConfig() {
 
 let config = loadConfig();
 
+// -------------------- Runtime State --------------------
 const state = {
   oauthConnected: Boolean(process.env.YOUTUBE_REFRESH_TOKEN),
   botChannelId: null,
@@ -114,7 +114,9 @@ const state = {
   pollingIntervalMs: 5000,
   initialSyncDone: false,
   lastPollAt: null,
+  lastLiveCheckAt: null,
   lastError: null,
+  consecutivePollErrors: 0,
   stats: {
     messagesScanned: 0,
     autoMessagesSent: 0,
@@ -134,7 +136,7 @@ function addLog(type, title, details = {}) {
   const entry = {
     id: crypto.randomBytes(4).toString('hex'),
     timestamp: new Date().toISOString(),
-    type,
+    type, // 'system' | 'chat' | 'mod' | 'auto_msg' | 'points' | 'error'
     title,
     ...details
   };
@@ -146,6 +148,7 @@ function addLog(type, title, details = {}) {
   return entry;
 }
 
+// -------------------- Optional Dashboard Password Middleware --------------------
 function requireAuth(req, res, next) {
   const pass = process.env.DASHBOARD_PASSWORD;
   if (!pass) return next();
@@ -154,6 +157,7 @@ function requireAuth(req, res, next) {
   return res.status(401).json({ error: 'Unauthorized: invalid dashboard password' });
 }
 
+// -------------------- Helper Functions --------------------
 function extractVideoId(input) {
   if (!input) return null;
   const trimmed = input.trim();
@@ -172,6 +176,48 @@ function extractVideoId(input) {
   return null;
 }
 
+function buildChannelLiveUrl(channelInput) {
+  if (!channelInput) return null;
+  const raw = channelInput.trim().replace(/\/+$/, '');
+  if (raw.startsWith('http://') || raw.startsWith('https://')) {
+    return raw.endsWith('/live') ? raw : `${raw}/live`;
+  }
+  if (raw.startsWith('UC') && raw.length >= 20) {
+    return `https://www.youtube.com/channel/${raw}/live`;
+  }
+  const handle = raw.startsWith('@') ? raw : `@${raw}`;
+  return `https://www.youtube.com/${handle}/live`;
+}
+
+// Zero-quota check: detects if a YouTube channel is currently live without using YouTube API quota
+async function detectChannelLiveVideo(channelInput) {
+  const liveUrl = buildChannelLiveUrl(channelInput);
+  if (!liveUrl) return { isLive: false, reason: 'No channel configured' };
+
+  const res = await fetch(liveUrl, {
+    headers: {
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      'Accept-Language': 'en-US,en;q=0.9'
+    }
+  });
+  const html = await res.text();
+  const isLiveNow = /"isLiveNow"\s*:\s*true/.test(html);
+  if (!isLiveNow) {
+    return { isLive: false, liveUrl };
+  }
+
+  let videoId = null;
+  const canonicalMatch = html.match(/<link rel="canonical" href="https:\/\/www\.youtube\.com\/watch\?v=([a-zA-Z0-9_-]{11})"/);
+  if (canonicalMatch) videoId = canonicalMatch[1];
+  if (!videoId) {
+    const vidMatch = html.match(/"videoId"\s*:\s*"([a-zA-Z0-9_-]{11})"/);
+    if (vidMatch) videoId = vidMatch[1];
+  }
+
+  return { isLive: Boolean(videoId), videoId, liveUrl };
+}
+
 async function fetchBotIdentity() {
   try {
     const res = await youtube.channels.list({ part: ['snippet'], mine: true });
@@ -184,6 +230,70 @@ async function fetchBotIdentity() {
     }
   } catch (err) {
     addLog('error', `Could not verify YouTube account identity: ${err.message}`);
+  }
+}
+
+async function connectToVideoId(videoId, sourceLabel = 'manual') {
+  if (!state.oauthConnected) {
+    throw new Error('Connect your YouTube Moderator account first.');
+  }
+
+  const vRes = await youtube.videos.list({
+    part: ['liveStreamingDetails', 'snippet'],
+    id: [videoId]
+  });
+
+  const video = vRes.data.items && vRes.data.items[0];
+  if (!video) throw new Error('YouTube video not found.');
+
+  const activeLiveChatId = video.liveStreamingDetails?.activeLiveChatId;
+  if (!activeLiveChatId) {
+    throw new Error('This video does not have an active live chat right now.');
+  }
+
+  if (state.pollTimer) clearTimeout(state.pollTimer);
+
+  state.active = true;
+  state.videoId = videoId;
+  state.liveChatId = activeLiveChatId;
+  state.streamTitle = video.snippet?.title || 'Live Stream';
+  state.streamChannel = video.snippet?.channelTitle || '';
+  state.nextPageToken = null;
+  state.initialSyncDone = false;
+  state.lastError = null;
+  state.consecutivePollErrors = 0;
+
+  const now = Date.now();
+  config.scheduledMessages.forEach((m) => {
+    m.lastSentAt = now;
+  });
+  saveConfig();
+
+  addLog('system', `Auto-connected (${sourceLabel}) to live stream: ${state.streamTitle}`, {
+    message: `Channel: ${state.streamChannel} | Video ID: ${videoId}`
+  });
+
+  pollLiveChat();
+
+  return {
+    videoId,
+    liveChatId: activeLiveChatId,
+    streamTitle: state.streamTitle,
+    streamChannel: state.streamChannel
+  };
+}
+
+function stopBot(reason = 'Stopped by moderator') {
+  if (state.pollTimer) clearTimeout(state.pollTimer);
+  state.pollTimer = null;
+  const wasActive = state.active;
+  state.active = false;
+  state.liveChatId = null;
+  state.nextPageToken = null;
+  state.initialSyncDone = false;
+  state.consecutivePollErrors = 0;
+  if (wasActive) {
+    addLog('system', `Bot turned OFF: ${reason}`);
   }
 }
 
@@ -232,6 +342,7 @@ async function deleteChatMessage(messageId) {
   state.stats.messagesDeleted += 1;
 }
 
+// -------------------- Streamlabs Loyalty Points Lookup --------------------
 async function fetchStreamlabsPoints(username) {
   const sl = config.streamlabs || {};
   const token = sl.accessToken || process.env.STREAMLABS_ACCESS_TOKEN;
@@ -304,6 +415,7 @@ async function handlePointsRequest(authorName, authorChannelId, messageText) {
   return true;
 }
 
+// -------------------- Local Flood Detector --------------------
 function checkLocalFlood(channelId, text) {
   const now = Date.now();
   const normalized = text.trim().toLowerCase();
@@ -338,49 +450,67 @@ function checkLocalFlood(channelId, text) {
   return null;
 }
 
-async function analyzeMessageWithAI(authorName, messageText) {
-  if (!openai) {
+// -------------------- Google Gemini Free-Tier AI Classifier --------------------
+async function analyzeMessageWithGemini(authorName, messageText) {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
     return {
       isSpam: false,
       severity: 'low',
       category: 'none',
-      reason: 'OPENAI_API_KEY is not configured',
+      reason: 'GEMINI_API_KEY is not configured',
       confidence: 0,
       source: 'disabled'
     };
   }
 
   state.stats.aiCalls += 1;
-  const systemPrompt = [
+  const model = config.geminiModel || process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite';
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  const promptText = [
     'You are an AI live-stream chat moderator for a YouTube gaming channel.',
-    'Evaluate the chat message against the moderation rules and respond ONLY with a valid JSON object.',
-    'JSON schema: {"isSpam": boolean, "severity": "low"|"medium"|"high", "category": "clean"|"spam"|"self_promo"|"scam_link"|"toxicity"|"hate_speech"|"flood", "reason": "short 5-12 word explanation", "confidence": number between 0 and 1}.',
-    `Moderation Rules: ${config.customRules}`
+    'Evaluate the chat message against the moderation rules and respond ONLY with a valid JSON object matching this schema:',
+    '{"isSpam": boolean, "severity": "low"|"medium"|"high", "category": "clean"|"spam"|"self_promo"|"scam_link"|"toxicity"|"hate_speech"|"flood", "reason": "short 5-12 word explanation", "confidence": number between 0 and 1}',
+    `Moderation Rules: ${config.customRules}`,
+    `Author: ${authorName}`,
+    `Message: ${messageText}`
   ].join('\n');
 
-  const completion = await openai.chat.completions.create({
-    model: config.aiModel || 'gpt-4o-mini',
-    temperature: 0,
-    max_tokens: 140,
-    response_format: { type: 'json_object' },
-    messages: [
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: `Author: ${authorName}\nMessage: ${messageText}` }
-    ]
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{ role: 'user', parts: [{ text: promptText }] }],
+      generationConfig: {
+        temperature: 0,
+        maxOutputTokens: 160,
+        responseMimeType: 'application/json'
+      }
+    })
   });
 
-  const content = completion.choices?.[0]?.message?.content || '{}';
-  const parsed = JSON.parse(content);
+  if (!res.ok) {
+    const errBody = await res.text();
+    throw new Error(`Gemini API (${res.status}): ${errBody.slice(0, 160)}`);
+  }
+
+  const data = await res.json();
+  const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+  const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+  const parsed = JSON.parse(cleaned);
+
   return {
     isSpam: Boolean(parsed.isSpam),
     severity: parsed.severity || 'low',
     category: parsed.category || 'clean',
     reason: parsed.reason || 'No reason provided',
     confidence: typeof parsed.confidence === 'number' ? parsed.confidence : 0,
-    source: 'openai'
+    source: 'gemini'
   };
 }
 
+// -------------------- Process Single Chat Message --------------------
 async function handleChatMessage(item) {
   const snippet = item.snippet || {};
   const author = item.authorDetails || {};
@@ -405,6 +535,7 @@ async function handleChatMessage(item) {
     return;
   }
 
+  // Handle Streamlabs !points request before spam moderation
   const handledAsPoints = await handlePointsRequest(authorName, authorChannelId, messageText);
   if (handledAsPoints) return;
 
@@ -421,8 +552,8 @@ async function handleChatMessage(item) {
     let verdict = checkLocalFlood(authorChannelId, messageText);
     if (verdict) {
       state.stats.floodBlocks += 1;
-    } else if (openai) {
-      verdict = await analyzeMessageWithAI(authorName, messageText);
+    } else if (process.env.GEMINI_API_KEY) {
+      verdict = await analyzeMessageWithGemini(authorName, messageText);
     }
 
     if (!verdict || !verdict.isSpam || verdict.confidence < Number(config.minConfidence || 0.75)) {
@@ -467,10 +598,11 @@ async function handleChatMessage(item) {
       source: verdict.source
     });
   } catch (err) {
-    addLog('error', `AI Moderation error for ${authorName}: ${err.message}`);
+    addLog('error', `Gemini Moderation error for ${authorName}: ${err.message}`);
   }
 }
 
+// -------------------- Live Chat Polling Loop (With Auto-Stop on Stream End) --------------------
 async function pollLiveChat() {
   if (!state.active || !state.liveChatId) return;
 
@@ -483,6 +615,14 @@ async function pollLiveChat() {
 
     state.lastPollAt = new Date().toISOString();
     state.lastError = null;
+    state.consecutivePollErrors = 0;
+
+    // If YouTube reports the chat is offline/ended, turn off automatically
+    if (res.data.offlineAt) {
+      stopBot('Live stream ended (chat offline)');
+      return;
+    }
+
     state.nextPageToken = res.data.nextPageToken || state.nextPageToken;
     state.pollingIntervalMs = Math.max(res.data.pollingIntervalMillis || 5000, 4000);
 
@@ -490,15 +630,28 @@ async function pollLiveChat() {
 
     if (!state.initialSyncDone) {
       state.initialSyncDone = true;
-      addLog('system', `Live chat synced (skipped ${items.length} older messages). Now monitoring new messages.`);
+      addLog('system', `Live chat synced (skipped ${items.length} older messages). Now monitoring live chat.`);
     } else {
       for (const item of items) {
         await handleChatMessage(item);
       }
     }
   } catch (err) {
-    state.lastError = err.message;
-    addLog('error', `Chat polling error: ${err.message}`);
+    const msg = String(err.message || '');
+    state.lastError = msg;
+    state.consecutivePollErrors += 1;
+
+    // Auto-stop immediately when live chat ends
+    if (/liveChatEnded|liveChatNotFound|disabled|403|404/i.test(msg)) {
+      stopBot(`Live stream ended (${msg.slice(0, 80)})`);
+      return;
+    }
+
+    addLog('error', `Chat polling error: ${msg}`);
+    if (state.consecutivePollErrors >= 5) {
+      stopBot('Too many consecutive chat errors — assuming stream ended');
+      return;
+    }
     state.pollingIntervalMs = 10000;
   }
 
@@ -507,6 +660,7 @@ async function pollLiveChat() {
   }
 }
 
+// -------------------- Auto-Interval Message Scheduler --------------------
 setInterval(async () => {
   if (!state.active || !state.liveChatId) return;
   const now = Date.now();
@@ -531,6 +685,40 @@ setInterval(async () => {
   }
 }, 1000);
 
+// Auto-Watch check every 60s while container is awake
+async function runAutoWatchCheck(triggerSource = 'watchdog') {
+  state.lastLiveCheckAt = new Date().toISOString();
+  if (!config.autoWatchEnabled || !config.autoWatchChannel) {
+    return { checked: false, live: state.active, reason: 'Auto-watch disabled or no channel set' };
+  }
+
+  if (state.active) {
+    return { checked: true, live: true, active: true, videoId: state.videoId, streamTitle: state.streamTitle };
+  }
+
+  if (!state.oauthConnected) {
+    return { checked: true, live: false, reason: 'YouTube Moderator account not connected yet' };
+  }
+
+  try {
+    const check = await detectChannelLiveVideo(config.autoWatchChannel);
+    if (check.isLive && check.videoId) {
+      const info = await connectToVideoId(check.videoId, triggerSource);
+      return { checked: true, live: true, started: true, ...info };
+    }
+    return { checked: true, live: false, active: false, message: 'Channel is offline — staying idle' };
+  } catch (err) {
+    addLog('error', `Auto-watch check failed: ${err.message}`);
+    return { checked: true, live: false, error: err.message };
+  }
+}
+
+setInterval(() => {
+  if (config.autoWatchEnabled && config.autoWatchChannel && !state.active && state.oauthConnected) {
+    runAutoWatchCheck('interval-watchdog');
+  }
+}, 60000);
+
 setInterval(() => {
   const cutoff = Date.now() - 60000;
   for (const [key, list] of state.userMessageHistory.entries()) {
@@ -540,6 +728,7 @@ setInterval(() => {
   }
 }, 120000);
 
+// -------------------- Routes: Dashboard, Health & Auto-Live Trigger --------------------
 app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, 'dashboard.html'));
 });
@@ -556,6 +745,14 @@ app.get('/health', (req, res) => {
   });
 });
 
+// Ping this endpoint from cron-job.org (e.g., every 5 min during stream hours)
+// Wakes the host, checks if channel is live (0 YouTube quota), starts bot if live, otherwise sleeps again
+app.get('/api/check-live', async (req, res) => {
+  const result = await runAutoWatchCheck('cron-trigger');
+  res.json(result);
+});
+
+// -------------------- Routes: Built-in YouTube OAuth2 Flow --------------------
 app.get('/auth/youtube', requireAuth, (req, res) => {
   if (!process.env.YOUTUBE_CLIENT_ID || !process.env.YOUTUBE_CLIENT_SECRET) {
     return res
@@ -609,7 +806,7 @@ app.get('/auth/youtube/callback', async (req, res) => {
   <div class="card">
     <h2>YouTube Moderator Account Connected!</h2>
     <p>Logged in as: <strong>${state.botChannelTitle || 'YouTube Account'}</strong></p>
-    <p>To keep your login saved permanently across Render restarts, copy this value and add it as <code>YOUTUBE_REFRESH_TOKEN</code> in Render Environment Variables:</p>
+    <p>Copy this value and save it as <code>YOUTUBE_REFRESH_TOKEN</code> in your host's Environment Variables so your login stays saved after sleep/restarts:</p>
     <div class="token-box" id="tok">${refreshToken}</div>
     <button class="btn-copy" onclick="navigator.clipboard.writeText(document.getElementById('tok').innerText); this.innerText='Copied!';">Copy Refresh Token</button>
     <a class="btn-home" href="/">Back to Dashboard</a>
@@ -622,6 +819,7 @@ app.get('/auth/youtube/callback', async (req, res) => {
   }
 });
 
+// -------------------- Routes: Bot API --------------------
 app.get('/api/status', requireAuth, (req, res) => {
   const safeConfig = {
     ...config,
@@ -635,7 +833,7 @@ app.get('/api/status', requireAuth, (req, res) => {
     uptimeSeconds: Math.floor((Date.now() - STARTED_AT) / 1000),
     startedAt: new Date(STARTED_AT).toISOString(),
     oauthConnected: state.oauthConnected,
-    openaiConfigured: Boolean(openai),
+    geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
     passwordProtected: Boolean(process.env.DASHBOARD_PASSWORD),
     botChannelId: state.botChannelId,
     botChannelTitle: state.botChannelTitle,
@@ -646,6 +844,7 @@ app.get('/api/status', requireAuth, (req, res) => {
     streamChannel: state.streamChannel,
     pollingIntervalMs: state.pollingIntervalMs,
     lastPollAt: state.lastPollAt,
+    lastLiveCheckAt: state.lastLiveCheckAt,
     lastError: state.lastError,
     stats: state.stats,
     syncedPointsCache: Object.values(state.syncedPointsCache).slice(0, 20),
@@ -667,61 +866,12 @@ app.delete('/api/logs', requireAuth, (req, res) => {
 
 app.post('/api/connect', requireAuth, async (req, res) => {
   try {
-    if (!state.oauthConnected) {
-      return res.status(400).json({ error: 'Connect your YouTube Moderator account first.' });
-    }
     const videoInput = req.body.videoInput || config.lastVideoInput;
     const videoId = extractVideoId(videoInput);
-    if (!videoId) {
-      return res.status(400).json({ error: 'Invalid YouTube Live URL or Video ID.' });
-    }
-
-    const vRes = await youtube.videos.list({
-      part: ['liveStreamingDetails', 'snippet'],
-      id: [videoId]
-    });
-
-    const video = vRes.data.items && vRes.data.items[0];
-    if (!video) return res.status(404).json({ error: 'YouTube video not found.' });
-
-    const activeLiveChatId = video.liveStreamingDetails?.activeLiveChatId;
-    if (!activeLiveChatId) {
-      return res.status(400).json({
-        error: 'This video does not have an active live chat right now. Make sure the stream is live!'
-      });
-    }
-
-    if (state.pollTimer) clearTimeout(state.pollTimer);
-
-    state.active = true;
-    state.videoId = videoId;
-    state.liveChatId = activeLiveChatId;
-    state.streamTitle = video.snippet?.title || 'Live Stream';
-    state.streamChannel = video.snippet?.channelTitle || '';
-    state.nextPageToken = null;
-    state.initialSyncDone = false;
-    state.lastError = null;
-
+    if (!videoId) return res.status(400).json({ error: 'Invalid YouTube Live URL or Video ID.' });
     config.lastVideoInput = videoInput;
-    const now = Date.now();
-    config.scheduledMessages.forEach((m) => {
-      m.lastSentAt = now;
-    });
-    saveConfig();
-
-    addLog('system', `Connected to live stream: ${state.streamTitle}`, {
-      message: `Channel: ${state.streamChannel} | Video ID: ${videoId}`
-    });
-
-    pollLiveChat();
-
-    res.json({
-      ok: true,
-      videoId,
-      liveChatId: activeLiveChatId,
-      streamTitle: state.streamTitle,
-      streamChannel: state.streamChannel
-    });
+    const info = await connectToVideoId(videoId, 'manual');
+    res.json({ ok: true, ...info });
   } catch (err) {
     state.lastError = err.message;
     addLog('error', `Failed to connect to stream: ${err.message}`);
@@ -730,19 +880,25 @@ app.post('/api/connect', requireAuth, async (req, res) => {
 });
 
 app.post('/api/disconnect', requireAuth, (req, res) => {
-  if (state.pollTimer) clearTimeout(state.pollTimer);
-  state.active = false;
-  state.liveChatId = null;
-  state.nextPageToken = null;
-  state.initialSyncDone = false;
-  addLog('system', 'Bot disconnected from live stream.');
+  stopBot('Disconnected manually from dashboard');
   res.json({ ok: true });
+});
+
+app.post('/api/autowatch', requireAuth, async (req, res) => {
+  config.autoWatchEnabled = Boolean(req.body.autoWatchEnabled);
+  if (req.body.autoWatchChannel !== undefined) {
+    config.autoWatchChannel = String(req.body.autoWatchChannel).trim();
+  }
+  saveConfig();
+  addLog('system', `Auto-Start/Auto-Stop ${config.autoWatchEnabled ? 'enabled' : 'disabled'} for ${config.autoWatchChannel || '(no channel)'}`);
+  const check = config.autoWatchEnabled && config.autoWatchChannel ? await runAutoWatchCheck('save-check') : null;
+  res.json({ ok: true, check });
 });
 
 app.post('/api/config', requireAuth, (req, res) => {
   const allowed = [
     'aiEnabled',
-    'aiModel',
+    'geminiModel',
     'actionMode',
     'timeoutSeconds',
     'minConfidence',
@@ -757,7 +913,7 @@ app.post('/api/config', requireAuth, (req, res) => {
     }
   }
   saveConfig();
-  addLog('system', 'Moderation settings updated');
+  addLog('system', 'Gemini moderation settings updated');
   res.json({ ok: true });
 });
 
@@ -873,16 +1029,20 @@ app.post('/api/test-ai', requireAuth, async (req, res) => {
   try {
     const { message, authorName } = req.body;
     if (!message) return res.status(400).json({ error: 'Enter a test message' });
-    const verdict = await analyzeMessageWithAI(authorName || 'TestViewer', message);
+    const verdict = await analyzeMessageWithGemini(authorName || 'TestViewer', message);
     res.json({ ok: true, verdict });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
+// -------------------- Start Server --------------------
 app.listen(PORT, async () => {
-  addLog('system', `YouTube AI Mod Bot & Dashboard running on port ${PORT}`);
+  addLog('system', `YouTube Gemini Mod Bot & Dashboard running on port ${PORT}`);
   if (state.oauthConnected) {
     await fetchBotIdentity();
+    if (config.autoWatchEnabled && config.autoWatchChannel) {
+      await runAutoWatchCheck('startup');
+    }
   }
 });
