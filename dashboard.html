@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>YouTube AI Mod Bot — Dashboard</title>
+  <style>
+    :root { --bg: #070b14; --surface: #0f1626; --surface-2: #151f34; --border: rgba(148, 163, 184, 0.14); --text: #f1f5f9; --muted: #94a3b8; --primary: #6366f1; --primary-glow: rgba(99, 102, 241, 0.25); --cyan: #06b6d4; --green: #10b981; --amber: #f59e0b; --red: #ef4444; --purple: #a855f7; --radius: 16px; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif; background: radial-gradient(circle at top right, rgba(99, 102, 241, 0.14), transparent 35%), radial-gradient(circle at bottom left, rgba(6, 182, 212, 0.10), transparent 35%), var(--bg); color: var(--text); min-height: 100vh; line-height: 1.5; padding: 16px; }
+    .container { max-width: 1180px; margin: 0 auto; }
+    .topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; background: rgba(15, 22, 38, 0.85); backdrop-filter: blur(12px); border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 18px; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-icon { width: 40px; height: 40px; border-radius: 12px; background: linear-gradient(135deg, var(--primary), var(--cyan)); display: grid; place-items: center; font-weight: 800; font-size: 18px; box-shadow: 0 0 20px var(--primary-glow); }
+    .brand h1 { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+    .brand p { font-size: 12px; color: var(--muted); }
+    .status-group { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .pill { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--surface-2); border: 1px solid var(--border); }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+    .dot.live { background: var(--green); box-shadow: 0 0 10px var(--green); animation: pulse 1.8s infinite; }
+    .dot.warn { background: var(--amber); }
+    .dot.err { background: var(--red); }
+    @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.5; transform: scale(1.25); } }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 14px; margin-bottom: 18px; }
+    .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; }
+    .kpi-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .kpi-val { font-size: 24px; font-weight: 800; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .kpi-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+    .card.full { grid-column: 1 / -1; }
+    .card-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .card-title { font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; font-weight: 600; }
+    input[type="text"], input[type="number"], input[type="password"], select, textarea { width: 100%; background: #090e1a; border: 1px solid var(--border); color: var(--text); padding: 10px 12px; border-radius: 10px; font-size: 13px; outline: none; font-family: inherit; }
+    input:focus, select:focus, textarea:focus { border-color: var(--primary); }
+    textarea { min-height: 74px; resize: vertical; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; }
+    .row > * { flex: 1; min-width: 140px; }
+    button, .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 16px; border-radius: 10px; border: 1px solid transparent; font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: none; }
+    button:active { transform: scale(0.98); }
+    .btn-primary { background: linear-gradient(135deg, var(--primary), #4f46e5); color: #fff; }
+    .btn-cyan { background: linear-gradient(135deg, #0891b2, var(--cyan)); color: #fff; }
+    .btn-purple { background: linear-gradient(135deg, #7e22ce, var(--purple)); color: #fff; }
+    .btn-danger { background: rgba(239, 68, 68, 0.16); color: #fca5a5; border-color: rgba(239, 68, 68, 0.35); }
+    .btn-ghost { background: var(--surface-2); color: var(--text); border-color: var(--border); }
+    .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
+    .switch-row { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; background: var(--surface-2); border-radius: 10px; border: 1px solid var(--border); }
+    .switch-row span { font-size: 13px; font-weight: 600; }
+    input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--primary); cursor: pointer; }
+    .msg-list { display: flex; flex-direction: column; gap: 10px; }
+    .msg-item { background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+    .msg-text { font-size: 13px; color: var(--text); word-break: break-word; }
+    .msg-meta { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-size: 11px; color: var(--muted); }
+    .msg-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+    .tab { padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); cursor: pointer; }
+    .tab.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .log-box { background: #060911; border: 1px solid var(--border); border-radius: 12px; max-height: 380px; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 12px; }
+    .log-row { padding: 8px 10px; border-radius: 8px; background: rgba(15, 22, 38, 0.7); border-left: 3px solid var(--muted); display: flex; flex-direction: column; gap: 4px; }
+    .log-row.mod { border-left-color: var(--red); background: rgba(239, 68, 68, 0.08); }
+    .log-row.auto_msg { border-left-color: var(--cyan); background: rgba(6, 182, 212, 0.08); }
+    .log-row.points { border-left-color: var(--purple); background: rgba(168, 85, 247, 0.10); }
+    .log-row.chat { border-left-color: var(--primary); }
+    .log-row.system { border-left-color: var(--green); }
+    .log-row.error { border-left-color: var(--amber); background: rgba(245, 158, 11, 0.08); }
+    .log-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .badge { font-size: 10px; padding: 2px 7px; border-radius: 999px; font-weight: 700; text-transform: uppercase; background: rgba(148, 163, 184, 0.15); color: var(--text); }
+    .badge.mod { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
+    .badge.auto_msg { background: rgba(6, 182, 212, 0.2); color: #67e8f9; }
+    .badge.points { background: rgba(168, 85, 247, 0.25); color: #d8b4fe; }
+    .badge.system { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; }
+    .badge.error { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
+    .toast { position: fixed; bottom: 18px; right: 18px; z-index: 999; background: #1e293b; color: #fff; border: 1px solid var(--primary); padding: 10px 16px; border-radius: 12px; font-size: 13px; font-weight: 600; box-shadow: 0 12px 30px rgba(0,0,0,0.45); display: none; }
+    .test-result { padding: 10px 12px; border-radius: 10px; font-size: 12px; background: #090e1a; border: 1px solid var(--border); display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon">YT</div>
+        <div>
+          <h1>YouTube AI Mod Bot</h1>
+          <p id="botAccountLabel">Moderator Auto-Messenger, OpenAI Shield &amp; Streamlabs Points</p>
+        </div>
+      </div>
+      <div class="status-group">
+        <div class="pill"><span class="dot" id="botDot"></span><span id="botStatusText">Idle</span></div>
+        <div class="pill">Uptime: <strong id="uptimeHeader">0s</strong></div>
+        <button class="btn-ghost btn-sm" id="authLockBtn" onclick="promptPassword()" style="display:none;">Unlock Key</button>
+      </div>
+    </header>
+    <section class="kpi-grid">
+      <div class="kpi"><div class="kpi-label">Bot Uptime</div><div class="kpi-val" id="kpiUptime">00:00:00</div><div class="kpi-sub" id="kpiStarted">Starting...</div></div>
+      <div class="kpi"><div class="kpi-label">Messages Scanned</div><div class="kpi-val" id="kpiScanned">0</div><div class="kpi-sub" id="kpiAiCalls">0 OpenAI checks</div></div>
+      <div class="kpi"><div class="kpi-label">Timeouts Issued</div><div class="kpi-val" style="color:#fca5a5;" id="kpiTimeouts">0</div><div class="kpi-sub" id="kpiDeleted">0 messages deleted</div></div>
+      <div class="kpi"><div class="kpi-label">Auto-Msgs &amp; Replies</div><div class="kpi-val" style="color:#67e8f9;" id="kpiAutoSent">0</div><div class="kpi-sub" id="kpiPointsReplies">0 points replies</div></div>
+    </section>
+    <div class="grid">
+      <section class="card">
+        <div class="card-header"><div class="card-title">1. YouTube Live Connection</div><span class="pill" id="oauthPill"><span class="dot warn" id="oauthDot"></span><span id="oauthText">Not Logged In</span></span></div>
+        <div class="row"><a id="youtubeLoginBtn" href="/auth/youtube" class="btn btn-cyan">Connect YouTube Moderator Account</a></div>
+        <div><label for="videoInput">YouTube Live Stream URL or Video ID</label><input type="text" id="videoInput" placeholder="https://youtube.com/live/xxxxxxxxxxx or Video ID" /></div>
+        <div class="row"><button class="btn-primary" onclick="connectStream()">Connect &amp; Start Bot</button><button class="btn-danger" onclick="disconnectStream()">Stop Bot</button></div>
+        <div id="streamInfoBox" style="font-size:12px; color:var(--muted); background:#090e1a; padding:10px 12px; border-radius:10px; border:1px solid var(--border);">Not connected to a live stream yet.</div>
+      </section>
+      <section class="card">
+        <div class="card-header"><div class="card-title">2. Auto-Interval Chat Messages</div><span style="font-size:11px; color:var(--muted);">Max 200 chars / message</span></div>
+        <div><label for="newMsgText">Message to post automatically</label><input type="text" id="newMsgText" maxlength="200" placeholder="e.g. Like &amp; Subscribe! Join Discord: ..." /></div>
+        <div class="row"><div><label for="newMsgInterval">Interval (seconds)</label><input type="number" id="newMsgInterval" min="15" value="180" /></div><div style="display:flex; align-items:flex-end;"><button class="btn-primary" style="width:100%;" onclick="addScheduledMessage()">+ Add Interval Message</button></div></div>
+        <div class="msg-list" id="msgList"></div>
+      </section>
+      <section class="card full">
+        <div class="card-header"><div class="card-title">3. OpenAI AI Spam &amp; Timeout Moderator</div><span class="pill" id="openaiPill"><span class="dot warn" id="openaiDot"></span><span id="openaiText">Checking OpenAI...</span></span></div>
+        <div class="row"><div class="switch-row"><span>AI Auto-Moderation Active</span><input type="checkbox" id="aiEnabled" /></div><div class="switch-row"><span>Post Warning in Chat on Timeout</span><input type="checkbox" id="sendWarningInChat" /></div></div>
+        <div class="row">
+          <div><label for="actionMode">Moderation Action</label><select id="actionMode"><option value="timeout_and_delete">Timeout User + Delete Message</option><option value="timeout_only">Timeout User Only</option><option value="delete_only">Delete Message Only</option><option value="dry_run">Dry Run (Log Only — Safe Test)</option></select></div>
+          <div><label for="timeoutSeconds">Timeout Duration</label><select id="timeoutSeconds"><option value="60">1 Minute (60s)</option><option value="300">5 Minutes (300s)</option><option value="600">10 Minutes (600s)</option><option value="1800">30 Minutes (1800s)</option><option value="3600">1 Hour (3600s)</option></select></div>
+          <div><label for="aiModel">OpenAI Model</label><select id="aiModel"><option value="gpt-4o-mini">gpt-4o-mini (Fast &amp; Low Cost)</option><option value="gpt-4.1-mini">gpt-4.1-mini</option><option value="gpt-4o">gpt-4o</option></select></div>
+          <div><label for="floodLimit">Flood Limit (msgs / 15s)</label><input type="number" id="floodLimit" min="2" max="15" value="4" /></div>
+        </div>
+        <div class="row"><div><label for="whitelist">Whitelisted Channel Names (comma-separated)</label><input type="text" id="whitelist" placeholder="e.g. Nightbot, StreamElements, FriendName" /></div><div style="max-width:200px;"><label for="minConfidence">AI Confidence (0.5–1.0)</label><input type="number" id="minConfidence" min="0.5" max="1" step="0.05" value="0.75" /></div></div>
+        <div><label for="customRules">Custom AI Moderation Rules (English / Hindi / Hinglish)</label><textarea id="customRules"></textarea></div>
+        <div class="row" style="align-items:flex-end;"><button class="btn-primary" style="max-width:220px;" onclick="saveModConfig()">Save AI Settings</button><div style="flex:2;"><label for="testMsgInput">Test AI Spam Filter</label><input type="text" id="testMsgInput" placeholder="Type a sample chat message to test..." /></div><button class="btn-ghost" style="max-width:140px;" onclick="testAI()">Test AI</button></div>
+        <div class="test-result" id="testResult"></div>
+      </section>
+      <section class="card full">
+        <div class="card-header"><div class="card-title">4. Streamlabs Viewer Points Sync &amp; Chat Replies (Optional / Future-Ready)</div><span class="pill" id="slPill"><span class="dot warn" id="slDot"></span><span id="slStatusText">Not Linked Yet</span></span></div>
+        <p style="font-size:12px; color:var(--muted);">Link a Streamlabs OAuth Access Token whenever you get channel Streamlabs access. When enabled, viewers typing <code>!points</code> in YouTube chat get an automatic live reply with their Streamlabs loyalty points.</p>
+        <div class="switch-row"><span>Auto-Reply to Viewer Points Requests in Live Chat</span><input type="checkbox" id="slEnabled" /></div>
+        <div class="row"><div><label for="slChannel">Streamlabs Channel Name</label><input type="text" id="slChannel" placeholder="e.g. siscallingff" /></div><div><label for="slToken">Streamlabs API v2.0 Access Token (Bearer)</label><input type="password" id="slToken" placeholder="Paste Streamlabs access token when available" /></div></div>
+        <div class="row"><div><label for="slTriggers">Chat Triggers (comma-separated)</label><input type="text" id="slTriggers" value="!points, !pts" /></div><div><label for="slCurrency">Currency Name</label><input type="text" id="slCurrency" value="Points" /></div><div><label for="slCooldown">Per-User Cooldown (sec)</label><input type="number" id="slCooldown" min="5" value="15" /></div></div>
+        <div><label for="slTemplate">Bot Reply Template (variables: <code>{user}</code>, <code>{points}</code>, <code>{currency}</code>)</label><input type="text" id="slTemplate" value="@{user}, you currently have {points} {currency}!" /></div>
+        <div class="row" style="align-items:flex-end;"><button class="btn-purple" style="max-width:240px;" onclick="saveStreamlabsConfig()">Save Streamlabs Settings</button><div style="flex:2;"><label for="slTestUser">Sync / Check Viewer Points Now</label><input type="text" id="slTestUser" placeholder="Enter viewer username to sync from Streamlabs..." /></div><button class="btn-ghost" style="max-width:160px;" onclick="syncStreamlabsUser()">Sync Points</button></div>
+        <div class="test-result" id="slSyncResult"></div>
+      </section>
+      <section class="card full">
+        <div class="card-header"><div class="card-title">5. Live Activity Logs</div><div class="tabs"><button class="tab active" onclick="setLogFilter('all', this)">All</button><button class="tab" onclick="setLogFilter('mod', this)">AI Mod &amp; Timeouts</button><button class="tab" onclick="setLogFilter('auto_msg', this)">Auto-Messages</button><button class="tab" onclick="setLogFilter('points', this)">Points</button><button class="tab" onclick="setLogFilter('chat', this)">Live Chat</button><button class="tab" onclick="setLogFilter('error', this)">Errors</button><button class="btn-ghost btn-sm" onclick="clearLogs()">Clear</button></div></div>
+        <div class="log-box" id="logBox"><div class="log-row system">Loading logs...</div></div>
+      </section>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+  <script>
+    let currentFilter = 'all';
+    let dashboardPassword = localStorage.getItem('yt_bot_pass') || '';
+    let latestUptimeSec = 0;
+    let configLoadedOnce = false;
+    function showToast(msg) { const el = document.getElementById('toast'); el.textContent = msg; el.style.display = 'block'; clearTimeout(window._toastTimer); window._toastTimer = setTimeout(() => { el.style.display = 'none'; }, 3200); }
+    function promptPassword() { const p = prompt('Enter DASHBOARD_PASSWORD:'); if (p !== null) { dashboardPassword = p.trim(); localStorage.setItem('yt_bot_pass', dashboardPassword); refreshAll(); } }
+    async function api(url, options = {}) { const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) }; if (dashboardPassword) headers['x-dashboard-password'] = dashboardPassword; const res = await fetch(url, { ...options, headers }); if (res.status === 401) { document.getElementById('authLockBtn').style.display = 'inline-flex'; throw new Error('Dashboard password required (tap Unlock Key)'); } const data = await res.json(); if (!res.ok) throw new Error(data.error || 'Request failed'); return data; }
+    function formatUptime(sec) { const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60; const pad = (n) => String(n).padStart(2, '0'); return d > 0 ? `${d}d ${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(h)}:${pad(m)}:${pad(s)}`; }
+    function escapeHtml(str) { return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+    async function refreshStatus() {
+      try {
+        const data = await api('/api/status');
+        latestUptimeSec = data.uptimeSeconds || 0;
+        document.getElementById('uptimeHeader').textContent = formatUptime(latestUptimeSec);
+        document.getElementById('kpiUptime').textContent = formatUptime(latestUptimeSec);
+        document.getElementById('kpiStarted').textContent = 'Since ' + new Date(data.startedAt).toLocaleTimeString();
+        document.getElementById('kpiScanned').textContent = data.stats.messagesScanned;
+        document.getElementById('kpiAiCalls').textContent = `${data.stats.aiCalls} OpenAI checks • ${data.stats.floodBlocks} flood blocks`;
+        document.getElementById('kpiTimeouts').textContent = data.stats.timeoutsIssued;
+        document.getElementById('kpiDeleted').textContent = `${data.stats.messagesDeleted} messages deleted`;
+        document.getElementById('kpiAutoSent').textContent = data.stats.autoMessagesSent;
+        document.getElementById('kpiPointsReplies').textContent = `${data.stats.pointsReplies || 0} points replies`;
+        document.getElementById('botDot').className = data.active ? 'dot live' : 'dot';
+        document.getElementById('botStatusText').textContent = data.active ? 'Monitoring Live' : 'Idle';
+        const loginBtn = document.getElementById('youtubeLoginBtn');
+        loginBtn.href = dashboardPassword ? `/auth/youtube?key=${encodeURIComponent(dashboardPassword)}` : '/auth/youtube';
+        document.getElementById('oauthDot').className = data.oauthConnected ? 'dot live' : 'dot warn';
+        document.getElementById('oauthText').textContent = data.oauthConnected ? (data.botChannelTitle ? `Connected: ${data.botChannelTitle}` : 'Connected') : 'Not Logged In';
+        if (data.oauthConnected) document.getElementById('botAccountLabel').textContent = `Logged in as ${data.botChannelTitle || 'YouTube Moderator'}`;
+        document.getElementById('openaiDot').className = data.openaiConfigured ? 'dot live' : 'dot err';
+        document.getElementById('openaiText').textContent = data.openaiConfigured ? `OpenAI Ready (${data.config.aiModel})` : 'Missing OPENAI_API_KEY';
+        const sl = data.config.streamlabs || {};
+        document.getElementById('slDot').className = (sl.hasToken && sl.channel) ? (sl.enabled ? 'dot live' : 'dot warn') : 'dot warn';
+        document.getElementById('slStatusText').textContent = (sl.hasToken && sl.channel) ? (sl.enabled ? `Linked (${sl.channel})` : 'Linked — Paused') : 'Not Linked Yet';
+        const infoBox = document.getElementById('streamInfoBox');
+        if (data.active) infoBox.innerHTML = `<strong style="color:#34d399;">LIVE:</strong> ${escapeHtml(data.streamTitle)}<br/>Channel: ${escapeHtml(data.streamChannel)} • Poll: ${(data.pollingIntervalMs/1000).toFixed(1)}s`;
+        else infoBox.textContent = data.lastError ? `Last error: ${data.lastError}` : 'Not connected to a live stream yet.';
+        if (!configLoadedOnce) {
+          configLoadedOnce = true;
+          document.getElementById('videoInput').value = data.config.lastVideoInput || '';
+          document.getElementById('aiEnabled').checked = Boolean(data.config.aiEnabled);
+          document.getElementById('sendWarningInChat').checked = Boolean(data.config.sendWarningInChat);
+          document.getElementById('actionMode').value = data.config.actionMode || 'timeout_and_delete';
+          document.getElementById('timeoutSeconds').value = String(data.config.timeoutSeconds || 300);
+          document.getElementById('aiModel').value = data.config.aiModel || 'gpt-4o-mini';
+          document.getElementById('floodLimit').value = data.config.floodLimit || 4;
+          document.getElementById('minConfidence').value = data.config.minConfidence || 0.75;
+          document.getElementById('whitelist').value = (data.config.whitelist || []).join(', ');
+          document.getElementById('customRules').value = data.config.customRules || '';
+          document.getElementById('slEnabled').checked = Boolean(sl.enabled);
+          document.getElementById('slChannel').value = sl.channel || '';
+          document.getElementById('slTriggers').value = (sl.triggers || ['!points', '!pts']).join(', ');
+          document.getElementById('slCurrency').value = sl.currencyName || 'Points';
+          document.getElementById('slCooldown').value = sl.replyCooldownSeconds || 15;
+          document.getElementById('slTemplate').value = sl.replyTemplate || '@{user}, you currently have {points} {currency}!';
+        }
+        renderScheduledMessages(data.config.scheduledMessages || [], data.active);
+      } catch (err) { console.warn(err.message); }
+    }
+    function renderScheduledMessages(list, botActive) {
+      const container = document.getElementById('msgList');
+      if (!list.length) { container.innerHTML = '<div style="font-size:12px; color:var(--muted);">No interval messages yet. Add one above!</div>'; return; }
+      const now = Date.now();
+      container.innerHTML = list.map((m) => {
+        let nextText = 'Paused';
+        if (m.enabled) { if (!botActive) nextText = 'Ready (connect stream)'; else if (m.lastSentAt) nextText = `Next in ${Math.max(0, Math.ceil((m.intervalSeconds * 1000 - (now - m.lastSentAt)) / 1000))}s`; else nextText = `Every ${m.intervalSeconds}s`; }
+        return `<div class="msg-item"><div class="msg-text">${escapeHtml(m.text)}</div><div class="msg-meta"><span>Every <strong>${m.intervalSeconds}s</strong> • ${nextText}</span><div class="msg-actions"><button class="btn-ghost btn-sm" onclick="toggleMsg('${m.id}', ${!m.enabled})">${m.enabled ? 'Pause' : 'Enable'}</button><button class="btn-cyan btn-sm" onclick="sendNow('${m.id}')">Send Now</button><button class="btn-danger btn-sm" onclick="deleteMsg('${m.id}')">Delete</button></div></div></div>`;
+      }).join('');
+    }
+    async function refreshLogs() {
+      try {
+        const data = await api(`/api/logs?type=${encodeURIComponent(currentFilter)}`);
+        const box = document.getElementById('logBox');
+        if (!data.logs.length) { box.innerHTML = '<div style="color:var(--muted); padding:8px;">No logs in this category yet.</div>'; return; }
+        box.innerHTML = data.logs.map((l) => {
+          const time = new Date(l.timestamp).toLocaleTimeString();
+          const timeoutBtn = l.type === 'chat' && l.authorChannelId && !l.isMod && !l.isOwner ? `<button class="btn-danger btn-sm" style="padding:2px 8px; font-size:11px;" onclick="manualTimeout('${escapeHtml(l.authorChannelId)}', '${escapeHtml(l.title)}')">Timeout</button>` : '';
+          return `<div class="log-row ${escapeHtml(l.type)}"><div class="log-top"><div><span class="badge ${escapeHtml(l.type)}">${escapeHtml(l.type)}</span><strong style="margin-left:6px;">${escapeHtml(l.title)}</strong></div><div style="display:flex; align-items:center; gap:8px;">${timeoutBtn}<span style="color:var(--muted); font-size:11px;">${time}</span></div></div>${l.message ? `<div style="color:#cbd5e1;">${escapeHtml(l.message)}</div>` : ''}${l.reason ? `<div style="color:#fca5a5; font-size:11px;">Reason: ${escapeHtml(l.reason)} ${l.confidence ? `(${Math.round(l.confidence * 100)}%)` : ''}</div>` : ''}</div>`;
+        }).join('');
+      } catch (err) { console.warn(err.message); }
+    }
+    async function connectStream() { const videoInput = document.getElementById('videoInput').value.trim(); if (!videoInput) return showToast('Paste a YouTube Live URL or Video ID first'); try { const res = await api('/api/connect', { method: 'POST', body: JSON.stringify({ videoInput }) }); showToast(`Connected to: ${res.streamTitle}`); refreshAll(); } catch (err) { showToast(err.message); } }
+    async function disconnectStream() { try { await api('/api/disconnect', { method: 'POST' }); showToast('Bot stopped'); refreshAll(); } catch (err) { showToast(err.message); } }
+    async function addScheduledMessage() { const text = document.getElementById('newMsgText').value.trim(); const intervalSeconds = Number(document.getElementById('newMsgInterval').value); if (!text) return showToast('Enter a message first'); try { await api('/api/messages', { method: 'POST', body: JSON.stringify({ action: 'add', text, intervalSeconds, enabled: true }) }); document.getElementById('newMsgText').value = ''; showToast('Interval message added!'); refreshStatus(); } catch (err) { showToast(err.message); } }
+    async function toggleMsg(id, enabled) { try { await api('/api/messages', { method: 'POST', body: JSON.stringify({ action: 'toggle', id, enabled }) }); refreshStatus(); } catch (err) { showToast(err.message); } }
+    async function deleteMsg(id) { try { await api('/api/messages', { method: 'POST', body: JSON.stringify({ action: 'delete', id }) }); showToast('Message deleted'); refreshStatus(); } catch (err) { showToast(err.message); } }
+    async function sendNow(id) { try { await api('/api/messages/send-now', { method: 'POST', body: JSON.stringify({ id }) }); showToast('Message sent to live chat!'); refreshAll(); } catch (err) { showToast(err.message); } }
+    async function saveModConfig() { try { const payload = { aiEnabled: document.getElementById('aiEnabled').checked, sendWarningInChat: document.getElementById('sendWarningInChat').checked, actionMode: document.getElementById('actionMode').value, timeoutSeconds: Number(document.getElementById('timeoutSeconds').value), aiModel: document.getElementById('aiModel').value, floodLimit: Number(document.getElementById('floodLimit').value), minConfidence: Number(document.getElementById('minConfidence').value), whitelist: document.getElementById('whitelist').value.split(',').map((s) => s.trim()).filter(Boolean), customRules: document.getElementById('customRules').value.trim() }; await api('/api/config', { method: 'POST', body: JSON.stringify(payload) }); showToast('AI moderation settings saved!'); refreshStatus(); } catch (err) { showToast(err.message); } }
+    async function saveStreamlabsConfig() { try { const payload = { enabled: document.getElementById('slEnabled').checked, channel: document.getElementById('slChannel').value.trim(), accessToken: document.getElementById('slToken').value.trim(), triggers: document.getElementById('slTriggers').value.split(',').map((s) => s.trim()).filter(Boolean), currencyName: document.getElementById('slCurrency').value.trim() || 'Points', replyCooldownSeconds: Number(document.getElementById('slCooldown').value) || 15, replyTemplate: document.getElementById('slTemplate').value.trim() }; await api('/api/streamlabs/config', { method: 'POST', body: JSON.stringify(payload) }); document.getElementById('slToken').value = ''; showToast('Streamlabs settings saved!'); refreshStatus(); } catch (err) { showToast(err.message); } }
+    async function syncStreamlabsUser() { const username = document.getElementById('slTestUser').value.trim(); if (!username) return showToast('Enter a viewer username first'); const out = document.getElementById('slSyncResult'); out.style.display = 'block'; out.textContent = 'Querying Streamlabs API v2.0...'; try { const res = await api('/api/streamlabs/sync-user', { method: 'POST', body: JSON.stringify({ username }) }); out.innerHTML = `<strong style="color:#d8b4fe;">Synced!</strong> ${escapeHtml(res.result.username)} has <strong>${res.result.points}</strong> points.`; refreshLogs(); } catch (err) { out.innerHTML = `<span style="color:#fcd34d;">${escapeHtml(err.message)}</span>`; } }
+    async function testAI() { const message = document.getElementById('testMsgInput').value.trim(); if (!message) return showToast('Enter a sample message to test'); const out = document.getElementById('testResult'); out.style.display = 'block'; out.textContent = 'Analyzing with OpenAI...'; try { const res = await api('/api/test-ai', { method: 'POST', body: JSON.stringify({ message }) }); const v = res.verdict; out.innerHTML = `<strong style="color:${v.isSpam ? '#fca5a5' : '#34d399'};">${v.isSpam ? 'SPAM / TIMEOUT' : 'CLEAN MESSAGE'}</strong> — Category: <code>${escapeHtml(v.category)}</code> • Confidence: <strong>${Math.round(v.confidence * 100)}%</strong><br/>Reason: ${escapeHtml(v.reason)}`; } catch (err) { out.textContent = 'Error: ' + err.message; } }
+    async function manualTimeout(channelId, authorName) { if (!confirm(`Timeout ${authorName}?`)) return; try { await api('/api/manual-timeout', { method: 'POST', body: JSON.stringify({ authorChannelId: channelId, authorName }) }); showToast(`Timed out ${authorName}`); refreshAll(); } catch (err) { showToast(err.message); } }
+    function setLogFilter(type, btn) { currentFilter = type; document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active')); btn.classList.add('active'); refreshLogs(); }
+    async function clearLogs() { try { await api('/api/logs', { method: 'DELETE' }); refreshLogs(); } catch (err) { showToast(err.message); } }
+    function refreshAll() { refreshStatus(); refreshLogs(); }
+    setInterval(() => { latestUptimeSec += 1; document.getElementById('uptimeHeader').textContent = formatUptime(latestUptimeSec); document.getElementById('kpiUptime').textContent = formatUptime(latestUptimeSec); }, 1000);
+    refreshAll();
+    setInterval(refreshAll, 3000);
+  </script>
+</body>
+</html>
