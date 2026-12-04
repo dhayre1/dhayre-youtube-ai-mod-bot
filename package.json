@@ -1,7 +1,7 @@
 {
-  "name": "youtube-ai-mod-bot",
-  "version": "1.0.0",
-  "description": "YouTube Live Auto-Interval Messenger & OpenAI Spam Moderator Bot with Dashboard",
+  "name": "youtube-gemini-mod-bot",
+  "version": "2.0.0",
+  "description": "YouTube Live Auto-Start/Auto-Stop Gemini AI Moderator, Interval Messenger & Streamlabs Points Bot",
   "main": "index.js",
   "scripts": {
     "start": "node index.js"
@@ -13,7 +13,6 @@
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
-    "googleapis": "^144.0.0",
-    "openai": "^4.77.0"
+    "googleapis": "^144.0.0"
   }
 }
